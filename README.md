@@ -24,6 +24,17 @@ On se connecte avec un code, sans créer de compte.
 
 Toute personne qui a un code a les droits de ce code. S'il circule trop, change-le dans **Codes d'accès**.
 
+## Le parcours d'un joueur
+
+1. Il saisit le **code du club**.
+2. Il choisit son **équipe**.
+3. Il choisit son **prénom** dans l'effectif saisi par le trésorier, puis confirme.
+4. Il arrive sur la cagnotte de son équipe.
+
+Le téléphone s'en souvient : à la réouverture, il arrive directement sur son équipe. Il devra recommencer seulement s'il se déconnecte, efface les données de son navigateur ou utilise un autre appareil. Si le code du club change, on lui redemande le code, mais pas son prénom. S'il est retiré de l'effectif, on lui redemande son équipe et son prénom.
+
+Le prénom choisi sert à personnaliser l'affichage : ce n'est pas un compte protégé par mot de passe. Il ne donne aucun droit de modification.
+
 ## Essayer sur ton ordinateur
 
 Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
@@ -53,38 +64,39 @@ Pour que tout le monde voie les mêmes montants, il faut une base partagée (Sup
 
 À savoir : sur l'offre gratuite, Supabase met en pause un projet resté longtemps inactif (par exemple pendant l'été). On le réactive depuis le tableau de bord.
 
-### 2. La configuration
+### 2. L'hébergement (Netlify)
 
-Copie `.env.example` en `.env.local` et remplis les deux lignes :
+1. Crée un compte sur [netlify.com](https://www.netlify.com) avec ton compte GitHub.
+2. **Add new project** → **Import an existing project** → GitHub → ce dépôt. La commande de construction est déjà réglée par `netlify.toml`.
+3. Avant de déployer, ajoute les deux variables d'environnement :
 
-```
-VITE_SUPABASE_URL=https://xxxxx.supabase.co
-VITE_SUPABASE_ANON_KEY=ta-cle-publishable
-```
+| Nom | Valeur |
+|---|---|
+| `VITE_SUPABASE_URL` | l'URL du projet, du type `https://xxxxx.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | la clé publishable (ou anon) |
 
-### 3. L'hébergement
+4. Déploie. Netlify te donne l'adresse du site, que tu peux renommer dans les réglages.
 
-Par exemple avec [Netlify](https://app.netlify.com/drop) :
+Ensuite, chaque envoi sur la branche `main` met le site à jour. Si le site affiche « Démo », les variables manquent : ajoute-les puis relance un déploiement.
 
-```powershell
-npm run build
-```
+Pour utiliser la base partagée sur ton ordinateur, copie `.env.example` en `.env.local` et remplis les mêmes valeurs.
 
-Glisse ensuite le dossier `dist` sur Netlify Drop. La configuration est intégrée au moment du `build` : refais-le après chaque changement.
-
-Avec Vercel ou Netlify reliés à un dépôt GitHub, indique plutôt les deux variables dans les réglages du site (commande `npm run build`, dossier `dist`).
-
-### 4. Installer sur les téléphones
-
-- **iPhone** : ouvrir le lien dans Safari → Partager → « Sur l'écran d'accueil ».
-- **Android** : ouvrir le lien dans Chrome → menu ⋮ → « Installer l'application ».
-
-### 5. Premier lancement
+### 3. Premier lancement
 
 1. Connecte-toi avec le code administrateur.
 2. Crée les équipes (un barème de départ est ajouté, modifiable).
 3. Dans chaque équipe, ajoute les joueurs.
-4. Dans **Codes d'accès**, envoie à chaque trésorier son code, et le code club aux joueurs.
+4. Dans **Codes d'accès**, envoie à chaque trésorier son code.
+5. Une fois les effectifs saisis, envoie aux joueurs l'adresse du site et le code club.
+
+### 4. Installer sur les téléphones
+
+À faire **avant** de saisir le code :
+
+- **iPhone** : ouvrir le lien dans Safari → Partager → « Sur l'écran d'accueil », puis ouvrir l'application depuis son icône.
+- **Android** : ouvrir le lien dans Chrome → menu ⋮ → « Installer l'application ».
+
+Sur iPhone, l'application installée et Safari ne partagent pas la connexion, et Safari peut effacer celle d'un site non visité pendant quelques jours. L'installation évite ces deux désagréments.
 
 ## Hors ligne
 

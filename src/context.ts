@@ -1,11 +1,15 @@
 import { createContext, useContext } from 'react';
 import type { Question } from './components/ui';
-import type { Snapshot } from './lib/types';
+import type { Player, Snapshot } from './lib/types';
 
 export interface AppState {
   snapshot: Snapshot;
   code: string;
   busy: boolean;
+  /** Joueur identifié sur ce téléphone (connexion avec le code du club) */
+  player: Player | null;
+  /** Revient au choix de l'équipe et du prénom */
+  changePlayer(): void;
   canEdit(teamId: string): boolean;
   /** Exécute une écriture puis recharge les données. Renvoie true si tout s'est bien passé. */
   act(action: () => Promise<unknown>, success?: string): Promise<boolean>;

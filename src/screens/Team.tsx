@@ -34,7 +34,7 @@ interface TabProps {
 }
 
 export function TeamScreen({ team, tab }: { team: Team; tab?: string }) {
-  const { snapshot, canEdit } = useApp();
+  const { snapshot, canEdit, player } = useApp();
   const [panel, setPanel] = useState<Panel | null>(null);
   const close = useCallback(() => setPanel(null), []);
   const stats = teamStats(snapshot.data, team);
@@ -61,7 +61,9 @@ export function TeamScreen({ team, tab }: { team: Team; tab?: string }) {
             <Icon name="back" size={19} />
           </a>
           <div>
-            <span className="eyebrow">{editable ? 'Gestion' : 'Consultation'}</span>
+            <span className="eyebrow">
+              {player ? `Salut ${player.name}` : editable ? 'Gestion' : 'Consultation'}
+            </span>
             <h1>{team.name}</h1>
           </div>
           {editable && (
@@ -197,6 +199,7 @@ function Fines({ stats, editable }: TabProps) {
 }
 
 function Players({ stats, editable, open }: TabProps) {
+  const me = useApp().player?.id;
   const [search, setSearch] = useState('');
   const matches = (p: PlayerStats) =>
     p.player.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr'));
@@ -208,7 +211,10 @@ function Players({ stats, editable, open }: TabProps) {
       <button className="item" onClick={() => open({ kind: 'player', id: p.player.id })}>
         <Avatar id={p.player.id} name={p.player.name} />
         <span>
-          <strong>{p.player.name}</strong>
+          <strong>
+            {p.player.name}
+            {p.player.id === me && <span className="tag">toi</span>}
+          </strong>
           <small>{plural(p.fineCount, 'amende')}</small>
         </span>
         <b className="amount">{formatEuros(p.total)}</b>

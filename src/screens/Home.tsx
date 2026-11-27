@@ -9,26 +9,36 @@ import { CodesSheet, TeamForm } from './Admin';
 const ROLES = { admin: 'Administrateur', manager: 'Trésorier', viewer: 'Joueur' };
 
 export function Home({ onLogout, onRefresh }: { onLogout: () => void; onRefresh: () => void }) {
-  const { snapshot } = useApp();
+  const { snapshot, player, changePlayer, confirm } = useApp();
   const [sheet, setSheet] = useState<'team' | 'codes' | null>(null);
   const { data, session } = snapshot;
   const stats = data.teams.map((t) => teamStats(data, t));
   const total = stats.reduce((t, s) => t + s.total, 0);
   const month = stats.reduce((t, s) => t + s.thisMonth, 0);
   const max = Math.max(...stats.map((s) => s.total), 1);
+  const myTeam = session.teamId ?? player?.teamId;
+
+  async function logout() {
+    const yes = await confirm({
+      title: 'Se déconnecter ?',
+      text: 'Il faudra saisir à nouveau le code.',
+      action: 'Se déconnecter',
+    });
+    if (yes) onLogout();
+  }
 
   return (
     <>
       <main className="page">
         <header className="top">
           <div>
-            <span className="eyebrow">{ROLES[session.role]}</span>
+            <span className="eyebrow">{player ? `Salut ${player.name}` : ROLES[session.role]}</span>
             <h1>BMB Cagnotte</h1>
           </div>
           <button className="icon" onClick={onRefresh} aria-label="Actualiser">
             <Icon name="refresh" size={19} />
           </button>
-          <button className="icon" onClick={onLogout} aria-label="Se déconnecter">
+          <button className="icon" onClick={logout} aria-label="Se déconnecter">
             <Icon name="logout" size={19} />
           </button>
         </header>
@@ -61,7 +71,7 @@ export function Home({ onLogout, onRefresh }: { onLogout: () => void; onRefresh:
               <h3>{s.team.name}</h3>
               <p className="muted">
                 {plural(s.activeCount, 'joueur')} · {plural(s.fines.length, 'amende')}
-                {session.teamId === s.team.id && <span className="tag">mon équipe</span>}
+                {myTeam === s.team.id && <span className="tag">mon équipe</span>}
               </p>
               <div className="track">
                 <i style={{ width: `${(s.total / max) * 100}%` }} />
@@ -70,6 +80,14 @@ export function Home({ onLogout, onRefresh }: { onLogout: () => void; onRefresh:
             <strong>{formatEuros(s.total)}</strong>
           </a>
         ))}
+
+        {player && (
+          <div className="actions">
+            <button className="link" onClick={changePlayer}>
+              Tu n’es pas {player.name} ? Changer de joueur
+            </button>
+          </div>
+        )}
 
         {session.role === 'admin' && (
           <div className="actions">
