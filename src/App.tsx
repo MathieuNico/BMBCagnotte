@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from './components/Icon';
+import { ConfirmDialog, type Question } from './components/ui';
 import { AppContext, type AppState } from './context';
 import { backend } from './lib/backend';
 import { AppError } from './lib/errors';
@@ -39,17 +41,28 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(() => (code ? readCache() : null));
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; ok: boolean; id: number } | null>(null);
+  const [pending, setPending] = useState<{ question: Question; answer: (yes: boolean) => void }>();
   const [loginError, setLoginError] = useState('');
   const codeRef = useRef(code);
   const busyRef = useRef(false);
   const requestRef = useRef(0);
   const hash = useHash();
 
-  const toast = useCallback((text: string) => setNotice(text), []);
+  const toast = useCallback(
+    (text: string, ok = false) => setNotice({ text, ok, id: Date.now() }),
+    [],
+  );
+  const answer = useCallback(
+    (yes: boolean) => {
+      pending?.answer(yes);
+      setPending(undefined);
+    },
+    [pending],
+  );
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 3500);
+    const t = setTimeout(() => setNotice(null), 3000);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -132,6 +145,7 @@ export function App() {
     code,
     busy,
     toast,
+    confirm: (question) => new Promise((resolve) => setPending({ question, answer: resolve })),
     canEdit: (teamId) =>
       snapshot.session.role === 'admin' ||
       (snapshot.session.role === 'manager' && snapshot.session.teamId === teamId),
@@ -142,7 +156,7 @@ export function App() {
       try {
         await action();
         await refresh();
-        if (success) toast(success);
+        if (success) toast(success, true);
         return true;
       } catch (e) {
         toast(message(e));
@@ -160,18 +174,20 @@ export function App() {
 
   return (
     <AppContext.Provider value={state}>
-      {backend.demo && (
-        <div className="banner">Mode démo : les données restent sur cet appareil</div>
-      )}
+      {backend.demo && <div className="banner">Démo · données sur cet appareil</div>}
       {offline && <div className="banner warn">Hors ligne : dernières données connues</div>}
       {team ? (
         <TeamScreen key={team.id} team={team} tab={tab} />
       ) : (
         <Home onLogout={() => logout()} onRefresh={refresh} />
       )}
+      {pending && <ConfirmDialog question={pending.question} onAnswer={answer} />}
       {notice && (
-        <div className="toast" role="status">
-          {notice}
+        <div key={notice.id} className={notice.ok ? 'toast ok' : 'toast'} role="status">
+          <span>
+            <Icon name={notice.ok ? 'check' : 'close'} size={16} />
+          </span>
+          {notice.text}
         </div>
       )}
     </AppContext.Provider>

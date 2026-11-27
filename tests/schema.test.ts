@@ -49,20 +49,14 @@ describe('base partagée', () => {
 
   it('renvoie les données au format attendu par l’application', async () => {
     await save(boys, 'fine', [fine]);
-    await save(boys, 'payment', [
-      { id: 'r1', teamId: 'g', playerId: 'pg', amountCents: 100, date: '2026-11-27' },
-    ]);
-    await save(boys, 'movement', [
-      { id: 'm1', teamId: 'g', label: 'Gîte', amountCents: -500, date: '2026-11-27' },
-    ]);
     await save(boys, 'fineType', [{ id: 'b1', teamId: 'g', label: 'Retard', amountCents: 200 }]);
     const s = await snapshot(club);
     expect(s.session).toEqual({ role: 'viewer', teamId: null });
     expect(s.codes).toBeNull();
     expect(s.data.fines).toEqual([fine]);
     expect(s.data.teams[0]).toEqual({ id: 'g', name: 'Garçons', goalCents: 1000 });
-    expect(s.data.payments).toHaveLength(1);
-    expect(s.data.movements[0].amountCents).toBe(-500);
+    expect(s.data.fineTypes).toHaveLength(1);
+    expect(Object.keys(s.data).sort()).toEqual(['fineTypes', 'fines', 'players', 'teams']);
     expect((await snapshot(boys)).session).toEqual({ role: 'manager', teamId: 'g' });
   });
 
@@ -75,9 +69,9 @@ describe('base partagée', () => {
     await expect(save(girls, 'fine', [fine])).rejects.toThrow('INTERDIT');
     await expect(remove(girls, 'fine', 'f1')).rejects.toThrow('INTERDIT');
     await expect(remove(club, 'fine', 'f1')).rejects.toThrow('INTERDIT');
-    await expect(
-      save(boys, 'team', [{ id: 'new', name: 'X', goalCents: 0 }]),
-    ).rejects.toThrow('INTERDIT');
+    await expect(save(boys, 'team', [{ id: 'new', name: 'X', goalCents: 0 }])).rejects.toThrow(
+      'INTERDIT',
+    );
     await expect(remove(boys, 'team', 'g')).rejects.toThrow('INTERDIT');
     await expect(db.query('select bmb_reset_code($1, $2)', [boys, 'club'])).rejects.toThrow(
       'INTERDIT',

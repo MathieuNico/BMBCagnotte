@@ -1,94 +1,144 @@
-import type { Data, Player, Team } from './types';
-import { formatEuros } from './util';
+import type { Data, Fine, Player, Team } from './types';
+import { formatEuros, today } from './util';
 
 export interface PlayerStats {
   player: Player;
   fineCount: number;
-  fined: number;
-  paid: number;
-  /** Reste à payer (négatif = le joueur a de l'avance) */
-  due: number;
+  total: number;
 }
 
 export interface TeamStats {
   team: Team;
+  fines: Fine[];
+  /** Tous les joueurs, par ordre alphabétique */
   players: PlayerStats[];
   activeCount: number;
-  fined: number;
-  paid: number;
-  /** Total restant à encaisser auprès des joueurs */
-  due: number;
-  income: number;
-  expenses: number;
-  /** Argent réellement disponible */
-  cash: number;
-  /** Disponible + à encaisser */
-  expected: number;
-  /** Ce qui manque pour atteindre l'objectif, une fois tout encaissé */
+  total: number;
+  thisMonth: number;
+  averagePerPlayer: number;
+  /** Ce qui manque pour atteindre le budget du week-end */
   missing: number;
   missingPerPlayer: number;
-  averageFined: number;
 }
 
-const sum = (list: { amountCents: number }[]) => list.reduce((t, x) => t + x.amountCents, 0);
+export interface Group {
+  label: string;
+  count: number;
+  total: number;
+}
 
-export function teamStats(data: Data, team: Team): TeamStats {
+export const sum = (list: { amountCents: number }[]) => list.reduce((t, x) => t + x.amountCents, 0);
+
+export function teamStats(data: Data, team: Team, now = today()): TeamStats {
   const fines = data.fines.filter((f) => f.teamId === team.id);
-  const payments = data.payments.filter((p) => p.teamId === team.id);
-  const movements = data.movements.filter((m) => m.teamId === team.id);
 
   const players = data.players
     .filter((p) => p.teamId === team.id)
     .map((player): PlayerStats => {
       const own = fines.filter((f) => f.playerId === player.id);
-      const fined = sum(own);
-      const paid = sum(payments.filter((p) => p.playerId === player.id));
-      return { player, fineCount: own.length, fined, paid, due: fined - paid };
+      return { player, fineCount: own.length, total: sum(own) };
     })
     .sort((a, b) => a.player.name.localeCompare(b.player.name, 'fr'));
 
   const activeCount = players.filter((p) => p.player.active).length;
-  const fined = sum(fines);
-  const paid = sum(payments);
-  // L'avance d'un joueur ne compense pas la dette d'un autre
-  const due = players.reduce((t, p) => t + Math.max(0, p.due), 0);
-  const income = sum(movements.filter((m) => m.amountCents > 0));
-  // « 0 - x » plutôt que « -x » : évite d'afficher « -0,00 € »
-  const expenses = 0 - sum(movements.filter((m) => m.amountCents < 0));
-  const cash = paid + income - expenses;
-  const expected = cash + due;
-  const missing = Math.max(0, team.goalCents - expected);
+  const total = sum(fines);
+  const missing = Math.max(0, team.goalCents - total);
 
   return {
     team,
+    fines,
     players,
     activeCount,
-    fined,
-    paid,
-    due,
-    income,
-    expenses,
-    cash,
-    expected,
+    total,
+    thisMonth: sum(fines.filter((f) => f.date.slice(0, 7) === now.slice(0, 7))),
+    averagePerPlayer: activeCount ? Math.round(total / activeCount) : 0,
     missing,
     missingPerPlayer: activeCount ? Math.ceil(missing / activeCount) : 0,
-    averageFined: activeCount ? Math.round(fined / activeCount) : 0,
   };
 }
 
+const motifKey = (label: string) => label.trim().toLocaleLowerCase('fr');
+
+/** Amendes regroupées par motif, du plus gros montant au plus petit */
+export function byMotif(fines: Fine[]): Group[] {
+  const groups = new Map<string, Group>();
+  for (const f of fines) {
+    const key = motifKey(f.label);
+    const g = groups.get(key) ?? { label: f.label.trim(), count: 0, total: 0 };
+    g.count++;
+    g.total += f.amountCents;
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort(
+    (a, b) => b.total - a.total || a.label.localeCompare(b.label, 'fr'),
+  );
+}
+
+export const OTHER_LABEL = 'Autres';
+
+/**
+ * Parts du graphique par motif : les `max` plus gros, le reste regroupé dans « Autres ».
+ * L'ordre (donc la couleur) suit la première apparition du motif et non son classement,
+ * pour qu'un motif garde sa couleur quand les montants évoluent.
+ */
+export function motifShares(fines: Fine[], max = 5): Group[] {
+  const groups = byMotif(fines);
+  const top = groups.slice(0, max);
+  const rest = groups.slice(max);
+  const firstSeen = (g: Group) =>
+    fines
+      .filter((f) => motifKey(f.label) === motifKey(g.label))
+      .reduce((min, f) => (f.date < min ? f.date : min), '9999');
+  top.sort(
+    (a, b) => firstSeen(a).localeCompare(firstSeen(b)) || a.label.localeCompare(b.label, 'fr'),
+  );
+  if (rest.length) {
+    top.push({
+      label: OTHER_LABEL,
+      count: rest.reduce((t, g) => t + g.count, 0),
+      total: rest.reduce((t, g) => t + g.total, 0),
+    });
+  }
+  return top;
+}
+
+/** « 2026-01 » décalé de n mois */
+function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const index = y * 12 + (m - 1) + n;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** Totaux des derniers mois (entre `min` et `max` mois, mois vides compris) */
+export function monthly(fines: Fine[], now = today(), min = 3, max = 6) {
+  const current = now.slice(0, 7);
+  const first = fines.reduce((m, f) => (f.date.slice(0, 7) < m ? f.date.slice(0, 7) : m), current);
+  let length = 1;
+  while (length < max && (length < min || shiftMonth(current, 1 - length) > first)) length++;
+  return Array.from({ length }, (_, i) => {
+    const month = shiftMonth(current, i - length + 1);
+    const own = fines.filter((f) => f.date.slice(0, 7) === month);
+    return { month, count: own.length, total: sum(own) };
+  });
+}
+
+/** Cagnotte cumulée, un point par jour ayant au moins une amende */
+export function cumulative(fines: Fine[]) {
+  const days = new Map<string, number>();
+  for (const f of fines) days.set(f.date, (days.get(f.date) ?? 0) + f.amountCents);
+  let total = 0;
+  return [...days.keys()].sort().map((date) => ({ date, total: (total += days.get(date)!) }));
+}
+
 export function recapText(s: TeamStats): string {
-  const lines = [
-    `🏀 Cagnotte ${s.team.name}`,
-    `En caisse : ${formatEuros(s.cash)}`,
-    `À encaisser : ${formatEuros(s.due)}`,
-  ];
+  const lines = [`🏀 Cagnotte ${s.team.name} : ${formatEuros(s.total)}`];
   if (s.team.goalCents > 0) {
     lines.push(`Objectif week-end : ${formatEuros(s.team.goalCents)}`);
   }
-  const debtors = s.players.filter((p) => p.due > 0).sort((a, b) => b.due - a.due);
-  if (debtors.length) {
-    lines.push('', 'Reste à payer :');
-    for (const p of debtors) lines.push(`• ${p.player.name} : ${formatEuros(p.due)}`);
+  const ranked = s.players.filter((p) => p.total > 0).sort((a, b) => b.total - a.total);
+  if (ranked.length) {
+    lines.push('', 'Amendes par joueur :');
+    for (const p of ranked) lines.push(`• ${p.player.name} : ${formatEuros(p.total)}`);
   }
   return lines.join('\n');
 }

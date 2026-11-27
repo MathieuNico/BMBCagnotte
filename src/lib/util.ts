@@ -1,7 +1,13 @@
 const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const wholeEuro = new Intl.NumberFormat('fr-FR', {
+  style: 'currency',
+  currency: 'EUR',
+  maximumFractionDigits: 0,
+});
 
+/** « 12 € » ou « 12,50 € » */
 export function formatEuros(cents: number): string {
-  return euro.format(cents / 100);
+  return (cents % 100 === 0 ? wholeEuro : euro).format(cents / 100);
 }
 
 /** « 2 », « 2,5 », « 12.50 € » → centimes. null si la saisie est invalide. */
@@ -15,15 +21,35 @@ export function centsToInput(cents: number): string {
   return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ',');
 }
 
-export function today(): string {
-  const d = new Date();
+export function isoDate(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export function formatDate(iso: string): string {
+export function today(): string {
+  return isoDate(new Date());
+}
+
+export function parseDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return new Date(y, m - 1, d);
+}
+
+export function formatDate(iso: string): string {
+  return parseDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
+
+/** « 2026-11 » → « Novembre 2026 », ou « Nov. » en version courte */
+export function formatMonth(month: string, short = false): string {
+  const text = parseDate(`${month}-01`).toLocaleDateString(
+    'fr-FR',
+    short ? { month: 'short' } : { month: 'long', year: 'numeric' },
+  );
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function plural(n: number, word: string): string {
+  return `${n} ${word}${n > 1 ? 's' : ''}`;
 }
 
 export function uid(): string {

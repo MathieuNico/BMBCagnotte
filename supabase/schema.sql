@@ -52,32 +52,13 @@ create table bmb_fines (
   foreign key (player_id, team_id) references bmb_players (id, team_id)
 );
 
-create table bmb_payments (
-  id           text primary key,
-  team_id      text not null references bmb_teams on delete cascade,
-  player_id    text not null,
-  amount_cents integer not null check (amount_cents > 0),
-  date         date not null,
-  foreign key (player_id, team_id) references bmb_players (id, team_id)
-);
-
-create table bmb_movements (
-  id           text primary key,
-  team_id      text not null references bmb_teams on delete cascade,
-  label        text not null check (length(trim(label)) between 1 and 80),
-  amount_cents integer not null check (amount_cents <> 0),
-  date         date not null
-);
-
 alter table bmb_club       enable row level security;
 alter table bmb_teams      enable row level security;
 alter table bmb_players    enable row level security;
 alter table bmb_fine_types enable row level security;
 alter table bmb_fines      enable row level security;
-alter table bmb_payments   enable row level security;
-alter table bmb_movements  enable row level security;
 revoke all on bmb_club, bmb_teams, bmb_players, bmb_fine_types,
-              bmb_fines, bmb_payments, bmb_movements from anon, authenticated;
+              bmb_fines from anon, authenticated;
 
 -- Rôle associé à un code
 create function bmb_auth(p_code text, out role text, out team_id text)
@@ -132,15 +113,7 @@ begin
       'fines', (select coalesce(jsonb_agg(jsonb_build_object(
           'id', id, 'teamId', team_id, 'playerId', player_id, 'label', label,
           'amountCents', amount_cents, 'date', date)), '[]')
-        from bmb_fines),
-      'payments', (select coalesce(jsonb_agg(jsonb_build_object(
-          'id', id, 'teamId', team_id, 'playerId', player_id,
-          'amountCents', amount_cents, 'date', date)), '[]')
-        from bmb_payments),
-      'movements', (select coalesce(jsonb_agg(jsonb_build_object(
-          'id', id, 'teamId', team_id, 'label', label,
-          'amountCents', amount_cents, 'date', date)), '[]')
-        from bmb_movements)
+        from bmb_fines)
     )
   );
 end $$;
@@ -193,18 +166,6 @@ begin
       on conflict (id) do update set player_id = excluded.player_id, label = excluded.label,
         amount_cents = excluded.amount_cents, date = excluded.date
       where t.team_id = excluded.team_id;
-    elsif p_entity = 'payment' then
-      insert into bmb_payments as t (id, team_id, player_id, amount_cents, date)
-      values (v_id, v_team, r->>'playerId', (r->>'amountCents')::int, (r->>'date')::date)
-      on conflict (id) do update set player_id = excluded.player_id,
-        amount_cents = excluded.amount_cents, date = excluded.date
-      where t.team_id = excluded.team_id;
-    elsif p_entity = 'movement' then
-      insert into bmb_movements as t (id, team_id, label, amount_cents, date)
-      values (v_id, v_team, r->>'label', (r->>'amountCents')::int, (r->>'date')::date)
-      on conflict (id) do update set label = excluded.label,
-        amount_cents = excluded.amount_cents, date = excluded.date
-      where t.team_id = excluded.team_id;
     else
       raise exception 'INVALIDE';
     end if;
@@ -237,8 +198,6 @@ begin
     when 'player' then 'bmb_players'
     when 'fineType' then 'bmb_fine_types'
     when 'fine' then 'bmb_fines'
-    when 'payment' then 'bmb_payments'
-    when 'movement' then 'bmb_movements'
   end;
   if v_table is null then
     raise exception 'INVALIDE';

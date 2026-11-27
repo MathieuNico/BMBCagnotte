@@ -15,7 +15,7 @@ const DEFAULT_FINES: [string, number][] = [
 
 /** Création (sans team) ou modification d'une équipe */
 export function TeamForm({ team, onDone }: { team?: Team; onDone: () => void }) {
-  const { act, code, busy, snapshot } = useApp();
+  const { act, code, busy, snapshot, confirm } = useApp();
   const [name, setName] = useState(team?.name ?? '');
   const [goal, setGoal] = useState(team?.goalCents ? centsToInput(team.goalCents) : '');
   const goalCents = goal.trim() ? parseEuros(goal) : 0;
@@ -46,9 +46,12 @@ export function TeamForm({ team, onDone }: { team?: Team; onDone: () => void }) 
   }
 
   async function remove() {
-    if (!confirm(`Supprimer « ${team!.name} » avec tous ses joueurs, amendes et paiements ?`)) {
-      return;
-    }
+    const yes = await confirm({
+      title: `Supprimer « ${team!.name} » ?`,
+      text: 'Ses joueurs, son barème et ses amendes seront effacés. C’est définitif.',
+      action: 'Supprimer',
+    });
+    if (!yes) return;
     if (await act(() => backend.remove(code, 'team', team!.id), 'Équipe supprimée')) {
       location.hash = '';
     }
@@ -83,12 +86,17 @@ export function TeamForm({ team, onDone }: { team?: Team; onDone: () => void }) 
 }
 
 export function CodesSheet({ onClose }: { onClose: () => void }) {
-  const { snapshot, code, busy, act, toast } = useApp();
+  const { snapshot, code, busy, act, toast, confirm } = useApp();
   const codes = snapshot.codes;
   if (!codes) return null;
 
   const entries = [
-    { target: 'club', title: 'Club', help: 'Consultation de toutes les équipes', value: codes.club },
+    {
+      target: 'club',
+      title: 'Club',
+      help: 'Consultation de toutes les équipes',
+      value: codes.club,
+    },
     ...snapshot.data.teams.map((t) => ({
       target: t.id,
       title: t.name,
@@ -100,7 +108,7 @@ export function CodesSheet({ onClose }: { onClose: () => void }) {
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      toast('Code copié');
+      toast('Code copié', true);
     } catch {
       toast('Copie impossible : note le code à la main');
     }
@@ -117,11 +125,15 @@ export function CodesSheet({ onClose }: { onClose: () => void }) {
             <button onClick={() => copy(formatCode(entry.value))}>Copier</button>
             <button
               disabled={busy}
-              onClick={() =>
-                confirm(
-                  'Générer un nouveau code ? L’ancien ne marchera plus pour personne.',
-                ) && act(() => backend.resetCode(code, entry.target), 'Nouveau code généré')
-              }
+              onClick={async () => {
+                const yes = await confirm({
+                  title: 'Générer un nouveau code ?',
+                  text: 'L’ancien ne marchera plus pour personne.',
+                  action: 'Changer',
+                });
+                if (yes)
+                  await act(() => backend.resetCode(code, entry.target), 'Nouveau code généré');
+              }}
             >
               Changer
             </button>

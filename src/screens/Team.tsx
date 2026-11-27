@@ -1,26 +1,21 @@
 import { useCallback, useState } from 'react';
-import { DueBadge, Empty, Progress, Sheet, Stat } from '../components/ui';
+import { Icon, type IconName } from '../components/Icon';
+import { Avatar, CountUp, Empty, Sheet, stagger } from '../components/ui';
 import { useApp } from '../context';
 import { backend } from '../lib/backend';
-import { recapText, teamStats, type PlayerStats, type TeamStats } from '../lib/calc';
-import type { Entity, FineType, Team } from '../lib/types';
-import { formatDate, formatEuros } from '../lib/util';
+import { byMotif, teamStats, type PlayerStats, type TeamStats } from '../lib/calc';
+import type { Fine, FineType, Team } from '../lib/types';
+import { formatDate, formatEuros, formatMonth, plural } from '../lib/util';
 import { TeamForm } from './Admin';
-import {
-  EditPlayerForm,
-  FineForm,
-  FineTypeForm,
-  MovementForm,
-  NewPlayersForm,
-  PaymentForm,
-} from './forms';
+import { EditPlayerForm, FineForm, FineTypeForm, NewPlayersForm } from './forms';
+import { Stats } from './Stats';
 
-const TABS = [
-  ['resume', '📊', 'Résumé'],
-  ['joueurs', '👥', 'Joueurs'],
-  ['amendes', '🟨', 'Amendes'],
-  ['caisse', '💶', 'Caisse'],
-] as const;
+const TABS: { id: string; icon: IconName; label: string }[] = [
+  { id: 'amendes', icon: 'list', label: 'Amendes' },
+  { id: 'joueurs', icon: 'users', label: 'Joueurs' },
+  { id: 'stats', icon: 'chart', label: 'Stats' },
+  { id: 'bareme', icon: 'tag', label: 'Barème' },
+];
 
 type Panel =
   | { kind: 'team' }
@@ -28,64 +23,9 @@ type Panel =
   | { kind: 'player'; id: string }
   | { kind: 'editPlayer'; id: string }
   | { kind: 'fine'; playerId?: string }
-  | { kind: 'payment'; playerId: string }
-  | { kind: 'movement' }
   | { kind: 'fineType'; type?: FineType };
 
 type Open = (panel: Panel) => void;
-
-export function TeamScreen({ team, tab }: { team: Team; tab?: string }) {
-  const { snapshot, canEdit } = useApp();
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const close = useCallback(() => setPanel(null), []);
-  const stats = teamStats(snapshot.data, team);
-  const editable = canEdit(team.id);
-  const current = TABS.find(([id]) => id === tab)?.[0] ?? 'resume';
-  const props = { stats, editable, open: setPanel };
-
-  return (
-    <main className="with-tabs">
-      <header className="top">
-        <a className="icon" href="#/" aria-label="Retour aux équipes">
-          ‹
-        </a>
-        <div>
-          <h1>{team.name}</h1>
-          <span className="muted">{editable ? 'Tu peux modifier' : 'Consultation'}</span>
-        </div>
-        {editable && (
-          <button
-            className="icon"
-            onClick={() => setPanel({ kind: 'team' })}
-            aria-label="Réglages de l’équipe"
-          >
-            ⚙
-          </button>
-        )}
-      </header>
-
-      {current === 'resume' && <Summary {...props} />}
-      {current === 'joueurs' && <Players {...props} />}
-      {current === 'amendes' && <Fines {...props} />}
-      {current === 'caisse' && <Cash {...props} />}
-
-      <nav className="tabs">
-        {TABS.map(([id, icon, label]) => (
-          <a
-            key={id}
-            href={`#/equipe/${team.id}/${id}`}
-            aria-current={current === id ? 'page' : undefined}
-          >
-            <span aria-hidden="true">{icon}</span>
-            {label}
-          </a>
-        ))}
-      </nav>
-
-      {panel && <PanelSheet panel={panel} stats={stats} editable={editable} open={setPanel} close={close} />}
-    </main>
-  );
-}
 
 interface TabProps {
   stats: TeamStats;
@@ -93,116 +33,217 @@ interface TabProps {
   open: Open;
 }
 
-function Summary({ stats }: TabProps) {
-  const { toast } = useApp();
-  const { team } = stats;
-  const top = stats.players
-    .filter((p) => p.fined > 0)
-    .sort((a, b) => b.fined - a.fined)
-    .slice(0, 3);
+export function TeamScreen({ team, tab }: { team: Team; tab?: string }) {
+  const { snapshot, canEdit } = useApp();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const close = useCallback(() => setPanel(null), []);
+  const stats = teamStats(snapshot.data, team);
+  const editable = canEdit(team.id);
+  const current = TABS.find((t) => t.id === tab)?.id ?? 'amendes';
+  const props = { stats, editable, open: setPanel };
 
-  async function share() {
-    const text = recapText(stats);
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(text);
-        toast('Récap copié : colle-le dans le groupe');
-      }
-    } catch (e) {
-      if ((e as Error).name !== 'AbortError') toast('Partage impossible sur cet appareil');
-    }
-  }
+  const link = (t: (typeof TABS)[number]) => (
+    <a
+      key={t.id}
+      href={`#/equipe/${team.id}/${t.id}`}
+      aria-current={current === t.id ? 'page' : undefined}
+    >
+      <Icon name={t.icon} />
+      {t.label}
+    </a>
+  );
 
   return (
     <>
-      <section className="hero">
-        <span>En caisse</span>
-        <strong>{formatEuros(stats.cash)}</strong>
-        <div className="stats">
-          <Stat label="À encaisser" cents={stats.due} tone="bad" />
-          <Stat label="Total prévu" cents={stats.expected} />
-        </div>
-      </section>
-
-      {team.goalCents > 0 && (
-        <section className="card">
-          <div className="row">
-            <h3>Objectif week-end</h3>
-            <strong>{formatEuros(team.goalCents)}</strong>
+      <main className="with-nav page">
+        <header className="top">
+          <a className="icon" href="#/" aria-label="Retour aux équipes">
+            <Icon name="back" size={19} />
+          </a>
+          <div>
+            <span className="eyebrow">{editable ? 'Gestion' : 'Consultation'}</span>
+            <h1>{team.name}</h1>
           </div>
-          <Progress cash={stats.cash} expected={stats.expected} goal={team.goalCents} />
-          {stats.missing > 0 ? (
-            <p>
-              Il manque <strong>{formatEuros(stats.missing)}</strong>
-              {stats.activeCount > 0 && (
-                <>
-                  , soit <strong>{formatEuros(stats.missingPerPlayer)}</strong> par joueur
-                </>
-              )}{' '}
-              <span className="muted">(une fois toutes les amendes payées)</span>
-            </p>
-          ) : (
-            <p className="good">Objectif atteint une fois tout encaissé 🎉</p>
+          {editable && (
+            <button
+              className="icon"
+              onClick={() => setPanel({ kind: 'team' })}
+              aria-label="Réglages de l’équipe"
+            >
+              <Icon name="gear" size={19} />
+            </button>
           )}
-        </section>
-      )}
+        </header>
 
-      <section className="card">
-        <div className="stats">
-          <Stat label="Total des amendes" cents={stats.fined} />
-          <Stat label="Moyenne par joueur" cents={stats.averageFined} />
+        <div key={current} className="tab">
+          {current === 'amendes' && <Fines {...props} />}
+          {current === 'joueurs' && <Players {...props} />}
+          {current === 'stats' && <Stats stats={stats} />}
+          {current === 'bareme' && <Scale {...props} />}
         </div>
+      </main>
+
+      <nav className={editable ? 'nav with-add' : 'nav'}>
+        {TABS.slice(0, 2).map(link)}
+        {editable && (
+          <button
+            className="add"
+            onClick={() => setPanel({ kind: 'fine' })}
+            aria-label="Nouvelle amende"
+          >
+            <Icon name="plus" size={28} />
+          </button>
+        )}
+        {TABS.slice(2).map(link)}
+      </nav>
+
+      {panel && <PanelSheet {...props} panel={panel} close={close} />}
+    </>
+  );
+}
+
+/** Liste d'amendes ; `name` est affiché quand plusieurs joueurs sont mélangés */
+function FineList({
+  fines,
+  editable,
+  names,
+}: {
+  fines: Fine[];
+  editable: boolean;
+  names?: Map<string, string>;
+}) {
+  const { act, code, busy, confirm } = useApp();
+
+  async function remove(f: Fine) {
+    const yes = await confirm({
+      title: 'Supprimer cette amende ?',
+      text: `${names ? `${names.get(f.playerId)} · ` : ''}${f.label} · ${formatEuros(f.amountCents)}`,
+      action: 'Supprimer',
+    });
+    if (yes) await act(() => backend.remove(code, 'fine', f.id), 'Amende supprimée');
+  }
+
+  return (
+    <ul className="list">
+      {fines.map((f, i) => (
+        <li key={f.id} className="item rise" style={stagger(i)}>
+          {names && <Avatar id={f.playerId} name={names.get(f.playerId) ?? '?'} />}
+          <span>
+            <strong>{names ? names.get(f.playerId) : f.label}</strong>
+            {names && <small>{f.label}</small>}
+          </span>
+          <span className="value">
+            <b className="amount">{formatEuros(f.amountCents)}</b>
+            <small>{formatDate(f.date)}</small>
+          </span>
+          {editable && (
+            <button
+              className="icon ghost"
+              disabled={busy}
+              onClick={() => remove(f)}
+              aria-label={`Supprimer l’amende ${f.label} du ${formatDate(f.date)}`}
+            >
+              <Icon name="trash" size={17} />
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const newestFirst = (a: Fine, b: Fine) => b.date.localeCompare(a.date);
+const PAGE = 30;
+
+function Fines({ stats, editable }: TabProps) {
+  const [limit, setLimit] = useState(PAGE);
+  const names = new Map(stats.players.map((p) => [p.player.id, p.player.name]));
+  const visible = [...stats.fines].sort(newestFirst).slice(0, limit);
+  const months = [...new Set(visible.map((f) => f.date.slice(0, 7)))];
+
+  return (
+    <>
+      <section className="hero rise">
+        <span>La cagnotte</span>
+        <strong>
+          <CountUp cents={stats.total} />
+        </strong>
+        <p>
+          {plural(stats.fines.length, 'amende')} · + {formatEuros(stats.thisMonth)} ce mois-ci
+        </p>
       </section>
-
-      {top.length > 0 && (
-        <section className="card">
-          <h3>Les plus généreux 🏆</h3>
-          <ol className="podium">
-            {top.map((p) => (
-              <li key={p.player.id}>
-                <span>{p.player.name}</span>
-                <strong>{formatEuros(p.fined)}</strong>
-              </li>
-            ))}
-          </ol>
-        </section>
+      {stats.fines.length === 0 && (
+        <Empty icon="list" title="Aucune amende">
+          {editable ? 'Touche le bouton + pour ajouter la première.' : 'L’équipe est exemplaire !'}
+        </Empty>
       )}
-
-      <div className="actions">
-        <button onClick={share}>Partager le récap</button>
-      </div>
+      {months.map((month) => (
+        <section key={month}>
+          <h2>{formatMonth(month)}</h2>
+          <FineList
+            fines={visible.filter((f) => f.date.startsWith(month))}
+            editable={editable}
+            names={names}
+          />
+        </section>
+      ))}
+      {stats.fines.length > limit && (
+        <div className="actions">
+          <button onClick={() => setLimit(limit + PAGE)}>Voir plus</button>
+        </div>
+      )}
     </>
   );
 }
 
 function Players({ stats, editable, open }: TabProps) {
-  const row = (p: PlayerStats) => (
-    <li key={p.player.id}>
+  const [search, setSearch] = useState('');
+  const matches = (p: PlayerStats) =>
+    p.player.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr'));
+  const active = stats.players.filter((p) => p.player.active && matches(p));
+  const inactive = stats.players.filter((p) => !p.player.active && matches(p));
+
+  const row = (p: PlayerStats, i: number) => (
+    <li key={p.player.id} className="rise" style={stagger(i)}>
       <button className="item" onClick={() => open({ kind: 'player', id: p.player.id })}>
+        <Avatar id={p.player.id} name={p.player.name} />
         <span>
           <strong>{p.player.name}</strong>
-          <small>
-            {p.fineCount} amende{p.fineCount > 1 ? 's' : ''} · {formatEuros(p.fined)} au total
-          </small>
+          <small>{plural(p.fineCount, 'amende')}</small>
         </span>
-        <DueBadge due={p.due} />
+        <b className="amount">{formatEuros(p.total)}</b>
+        <Icon name="next" size={16} />
       </button>
     </li>
   );
-  const active = stats.players.filter((p) => p.player.active);
-  const inactive = stats.players.filter((p) => !p.player.active);
 
   return (
     <>
-      {editable && (
-        <div className="actions">
-          <button className="primary" onClick={() => open({ kind: 'newPlayers' })}>
-            + Ajouter des joueurs
+      <div className="section-head">
+        <h2>{plural(stats.activeCount, 'joueur')}</h2>
+        {editable && (
+          <button className="primary small" onClick={() => open({ kind: 'newPlayers' })}>
+            <Icon name="plus" size={16} /> Ajouter
           </button>
+        )}
+      </div>
+      {stats.players.length > 8 && (
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Chercher un joueur"
+            aria-label="Chercher un joueur"
+          />
         </div>
       )}
-      {active.length === 0 && <Empty>Aucun joueur dans l’effectif.</Empty>}
+      {stats.players.length === 0 && (
+        <Empty icon="users" title="Aucun joueur">
+          {editable ? 'Ajoute les joueurs de l’équipe.' : 'L’effectif n’est pas encore saisi.'}
+        </Empty>
+      )}
       <ul className="list">{active.map(row)}</ul>
       {inactive.length > 0 && (
         <>
@@ -214,166 +255,40 @@ function Players({ stats, editable, open }: TabProps) {
   );
 }
 
-interface Line {
-  id: string;
-  entity: Entity;
-  title: string;
-  date: string;
-  cents: number;
-  tone: 'good' | 'bad' | 'neutral';
-}
-
-const byDate = (a: Line, b: Line) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title);
-
-function History({ lines, editable }: { lines: Line[]; editable: boolean }) {
-  const { act, code, busy } = useApp();
-  if (!lines.length) return <Empty>Rien pour le moment.</Empty>;
-  return (
-    <ul className="list">
-      {[...lines].sort(byDate).map((l) => (
-        <li key={l.id} className="item">
-          <span>
-            <strong>{l.title}</strong>
-            <small>{formatDate(l.date)}</small>
-          </span>
-          <strong className={l.tone}>{formatEuros(l.cents)}</strong>
-          {editable && (
-            <button
-              className="icon small"
-              disabled={busy}
-              aria-label={`Supprimer ${l.title}`}
-              onClick={() =>
-                confirm(`Supprimer « ${l.title} » (${formatEuros(l.cents)}) ?`) &&
-                act(() => backend.remove(code, l.entity, l.id), 'Ligne supprimée')
-              }
-            >
-              ✕
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Fines({ stats, editable, open }: TabProps) {
+function Scale({ stats, editable, open }: TabProps) {
   const { snapshot } = useApp();
-  const [view, setView] = useState<'history' | 'scale'>('history');
-  const teamId = stats.team.id;
-  const names = new Map(stats.players.map((p) => [p.player.id, p.player.name]));
-  const lines: Line[] = snapshot.data.fines
-    .filter((f) => f.teamId === teamId)
-    .map((f) => ({
-      id: f.id,
-      entity: 'fine',
-      title: `${names.get(f.playerId)} : ${f.label}`,
-      date: f.date,
-      cents: f.amountCents,
-      tone: 'neutral',
-    }));
   const types = snapshot.data.fineTypes
-    .filter((t) => t.teamId === teamId)
-    .sort((a, b) => a.amountCents - b.amountCents);
+    .filter((t) => t.teamId === stats.team.id)
+    .sort((a, b) => a.amountCents - b.amountCents || a.label.localeCompare(b.label, 'fr'));
 
   return (
     <>
-      <div className="segmented">
-        <button aria-pressed={view === 'history'} onClick={() => setView('history')}>
-          Historique
-        </button>
-        <button aria-pressed={view === 'scale'} onClick={() => setView('scale')}>
-          Barème
-        </button>
-      </div>
-      {view === 'history' ? (
-        <>
-          {editable && (
-            <div className="actions">
-              <button className="primary" onClick={() => open({ kind: 'fine' })}>
-                + Nouvelle amende
-              </button>
-            </div>
-          )}
-          <History lines={lines} editable={editable} />
-        </>
-      ) : (
-        <>
-          {editable && (
-            <div className="actions">
-              <button className="primary" onClick={() => open({ kind: 'fineType' })}>
-                + Nouveau motif
-              </button>
-            </div>
-          )}
-          {types.length === 0 && <Empty>Aucun motif dans le barème.</Empty>}
-          <ul className="list">
-            {types.map((t) => (
-              <li key={t.id}>
-                <button
-                  className="item"
-                  disabled={!editable}
-                  onClick={() => open({ kind: 'fineType', type: t })}
-                >
-                  <span>
-                    <strong>{t.label}</strong>
-                  </span>
-                  <strong>{formatEuros(t.amountCents)}</strong>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </>
-  );
-}
-
-function Cash({ stats, editable, open }: TabProps) {
-  const { snapshot } = useApp();
-  const teamId = stats.team.id;
-  const names = new Map(stats.players.map((p) => [p.player.id, p.player.name]));
-  const lines: Line[] = [
-    ...snapshot.data.payments
-      .filter((p) => p.teamId === teamId)
-      .map((p): Line => ({
-        id: p.id,
-        entity: 'payment',
-        title: `Paiement de ${names.get(p.playerId)}`,
-        date: p.date,
-        cents: p.amountCents,
-        tone: 'good',
-      })),
-    ...snapshot.data.movements
-      .filter((m) => m.teamId === teamId)
-      .map((m): Line => ({
-        id: m.id,
-        entity: 'movement',
-        title: m.label,
-        date: m.date,
-        cents: m.amountCents,
-        tone: m.amountCents > 0 ? 'good' : 'bad',
-      })),
-  ];
-
-  return (
-    <>
-      <section className="card">
-        <div className="stats">
-          <Stat label="Payé par les joueurs" cents={stats.paid} />
-          <Stat label="Autres recettes" cents={stats.income} />
-          <Stat label="Dépenses" cents={stats.expenses} />
-          <Stat label="En caisse" cents={stats.cash} tone="good" />
-        </div>
-      </section>
-      {editable && (
-        <div className="actions">
-          <button className="primary" onClick={() => open({ kind: 'movement' })}>
-            + Dépense ou recette
+      <div className="section-head">
+        <h2>Barème</h2>
+        {editable && (
+          <button className="primary small" onClick={() => open({ kind: 'fineType' })}>
+            <Icon name="plus" size={16} /> Motif
           </button>
-        </div>
+        )}
+      </div>
+      {types.length === 0 && (
+        <Empty icon="tag" title="Barème vide">
+          {editable ? 'Ajoute les motifs et leur prix.' : 'Aucun motif pour le moment.'}
+        </Empty>
       )}
-      <h2>Opérations</h2>
-      <History lines={lines} editable={editable} />
+      <ul className="scale">
+        {types.map((t, i) => (
+          <li key={t.id} className="rise" style={stagger(i)}>
+            <button disabled={!editable} onClick={() => open({ kind: 'fineType', type: t })}>
+              <strong>{formatEuros(t.amountCents)}</strong>
+              <span>{t.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {editable && types.length > 0 && (
+        <p className="muted center">Touche un motif pour le modifier.</p>
+      )}
     </>
   );
 }
@@ -385,92 +300,76 @@ function PanelSheet({
   open,
   close,
 }: TabProps & { panel: Panel; close: () => void }) {
-  const { snapshot } = useApp();
   const teamId = stats.team.id;
-  const find = (id: string) => stats.players.find((p) => p.player.id === id);
   const sheet = (title: string, content: React.ReactNode) => (
     <Sheet title={title} onClose={close}>
-      {content}
+      <div key={panel.kind} className="rise">
+        {content}
+      </div>
     </Sheet>
   );
 
-  switch (panel.kind) {
-    case 'team':
-      return sheet('Réglages de l’équipe', <TeamForm team={stats.team} onDone={close} />);
-    case 'newPlayers':
-      return sheet('Ajouter des joueurs', <NewPlayersForm teamId={teamId} onDone={close} />);
-    case 'fine':
-      return sheet(
-        'Nouvelle amende',
-        <FineForm stats={stats} playerId={panel.playerId} onDone={close} />,
-      );
-    case 'movement':
-      return sheet('Dépense ou recette', <MovementForm teamId={teamId} onDone={close} />);
-    case 'fineType':
-      return sheet(
-        panel.type ? 'Modifier le motif' : 'Nouveau motif',
-        <FineTypeForm teamId={teamId} type={panel.type} onDone={close} />,
-      );
+  if (panel.kind === 'team') {
+    return sheet('Réglages de l’équipe', <TeamForm team={stats.team} onDone={close} />);
+  }
+  if (panel.kind === 'newPlayers') {
+    return sheet('Ajouter des joueurs', <NewPlayersForm teamId={teamId} onDone={close} />);
+  }
+  if (panel.kind === 'fine') {
+    return sheet(
+      'Nouvelle amende',
+      <FineForm stats={stats} playerId={panel.playerId} onDone={close} />,
+    );
+  }
+  if (panel.kind === 'fineType') {
+    return sheet(
+      panel.type ? 'Modifier le motif' : 'Nouveau motif',
+      <FineTypeForm teamId={teamId} type={panel.type} onDone={close} />,
+    );
   }
 
   // Panneaux liés à un joueur (il peut avoir été supprimé entre-temps)
-  const p = find(panel.kind === 'payment' ? panel.playerId : panel.id);
+  const p = stats.players.find((x) => x.player.id === panel.id);
   if (!p) return null;
-  const id = p.player.id;
-
-  if (panel.kind === 'payment') {
-    return sheet('Encaisser', <PaymentForm stats={stats} playerId={id} onDone={close} />);
-  }
   if (panel.kind === 'editPlayer') {
     return sheet('Modifier le joueur', <EditPlayerForm player={p.player} onDone={close} />);
   }
 
-  const lines: Line[] = [
-    ...snapshot.data.fines
-      .filter((f) => f.playerId === id)
-      .map((f): Line => ({
-        id: f.id,
-        entity: 'fine',
-        title: f.label,
-        date: f.date,
-        cents: f.amountCents,
-        tone: 'neutral',
-      })),
-    ...snapshot.data.payments
-      .filter((x) => x.playerId === id)
-      .map((x): Line => ({
-        id: x.id,
-        entity: 'payment',
-        title: 'Paiement',
-        date: x.date,
-        cents: x.amountCents,
-        tone: 'good',
-      })),
-  ];
+  const fines = stats.fines.filter((f) => f.playerId === panel.id).sort(newestFirst);
+  const favourite = byMotif(fines).sort((a, b) => b.count - a.count)[0];
 
   return sheet(
     p.player.name,
     <>
-      <div className="stats">
-        <Stat label="Amendes" cents={p.fined} />
-        <Stat label="Payé" cents={p.paid} tone="good" />
-        <Stat
-          label={p.due < 0 ? 'Avance' : 'Reste à payer'}
-          cents={Math.abs(p.due)}
-          tone={p.due > 0 ? 'bad' : 'good'}
-        />
+      <div className="tiles-stats">
+        <div>
+          <span>Total</span>
+          <strong>{formatEuros(p.total)}</strong>
+        </div>
+        <div>
+          <span>Amendes</span>
+          <strong>{p.fineCount}</strong>
+        </div>
       </div>
+      {favourite && (
+        <p className="muted center">
+          Sa spécialité : <b>{favourite.label}</b> ({favourite.count}×)
+        </p>
+      )}
       {editable && (
         <div className="actions">
-          <button className="primary" onClick={() => open({ kind: 'payment', playerId: id })}>
-            Encaisser
+          <button className="primary" onClick={() => open({ kind: 'fine', playerId: panel.id })}>
+            <Icon name="plus" size={18} /> Amende
           </button>
-          <button onClick={() => open({ kind: 'fine', playerId: id })}>+ Amende</button>
-          <button onClick={() => open({ kind: 'editPlayer', id })}>Modifier</button>
+          <button onClick={() => open({ kind: 'editPlayer', id: panel.id })}>Modifier</button>
         </div>
       )}
       <h3>Historique</h3>
-      <History lines={lines} editable={editable} />
+      {fines.length === 0 ? (
+        <p className="muted">Aucune amende pour le moment.</p>
+      ) : (
+        <FineList fines={fines} editable={editable} />
+      )}
     </>,
   );
 }

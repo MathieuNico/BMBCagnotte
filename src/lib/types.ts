@@ -30,30 +30,11 @@ export interface Fine {
   date: string; // AAAA-MM-JJ
 }
 
-export interface Payment {
-  id: string;
-  teamId: string;
-  playerId: string;
-  amountCents: number;
-  date: string;
-}
-
-/** Mouvement de caisse hors joueurs : positif = recette, négatif = dépense */
-export interface Movement {
-  id: string;
-  teamId: string;
-  label: string;
-  amountCents: number;
-  date: string;
-}
-
 export interface Data {
   teams: Team[];
   players: Player[];
   fineTypes: FineType[];
   fines: Fine[];
-  payments: Payment[];
-  movements: Movement[];
 }
 
 export interface Rows {
@@ -61,8 +42,6 @@ export interface Rows {
   player: Player;
   fineType: FineType;
   fine: Fine;
-  payment: Payment;
-  movement: Movement;
 }
 
 export type Entity = keyof Rows;

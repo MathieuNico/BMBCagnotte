@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { Icon } from '../components/Icon';
+import { Avatar } from '../components/ui';
 import { useApp } from '../context';
-import { backend } from '../lib/backend';
 import type { TeamStats } from '../lib/calc';
+import { backend } from '../lib/backend';
 import type { FineType, Player } from '../lib/types';
-import { centsToInput, formatEuros, parseEuros, today, uid } from '../lib/util';
+import { centsToInput, formatEuros, parseEuros, plural, today, uid } from '../lib/util';
 
 type Done = { onDone: () => void };
 
@@ -12,40 +14,32 @@ const positive = (input: string) => {
   return cents && cents > 0 ? cents : null;
 };
 
-function AmountDate(props: {
-  amount: string;
-  setAmount: (v: string) => void;
-  date?: string;
-  setDate?: (v: string) => void;
-  amountLabel?: string;
+function AmountInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
 }) {
   return (
-    <div className="fields">
-      <label>
-        {props.amountLabel ?? 'Montant (€)'}
-        <input
-          value={props.amount}
-          onChange={(e) => props.setAmount(e.target.value)}
-          inputMode="decimal"
-          placeholder="2"
-          required
-        />
-      </label>
-      {props.setDate && (
-        <label>
-          Date
-          <input
-            type="date"
-            value={props.date}
-            onChange={(e) => props.setDate!(e.target.value)}
-            required
-          />
-        </label>
-      )}
-    </div>
+    <label>
+      {label}
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        inputMode="decimal"
+        placeholder="2"
+        required
+      />
+    </label>
   );
 }
 
+const OTHER = 'autre';
+
+/** Ajout d'amendes : un motif, un ou plusieurs joueurs */
 export function FineForm({
   stats,
   playerId,
@@ -58,19 +52,17 @@ export function FineForm({
     .sort((a, b) => a.amountCents - b.amountCents);
   const players = stats.players.map((s) => s.player).filter((p) => p.active || p.id === playerId);
 
-  const [typeId, setTypeId] = useState('');
+  const [typeId, setTypeId] = useState(types.length ? '' : OTHER);
   const [label, setLabel] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(today);
   const [selected, setSelected] = useState<string[]>(playerId ? [playerId] : []);
-  const cents = positive(amount);
-  const valid = !!label.trim() && !!cents && !!date && selected.length > 0;
 
-  function pick(type: FineType) {
-    setTypeId(type.id);
-    setLabel(type.label);
-    setAmount(centsToInput(type.amountCents));
-  }
+  const type = types.find((t) => t.id === typeId);
+  const finalLabel = type ? type.label : typeId === OTHER ? label.trim() : '';
+  const cents = type ? type.amountCents : typeId === OTHER ? positive(amount) : null;
+  const valid = !!finalLabel && !!cents && !!date && selected.length > 0;
+  const everyone = players.length > 0 && selected.length === players.length;
 
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -82,7 +74,7 @@ export function FineForm({
       id: uid(),
       teamId,
       playerId: id,
-      label: label.trim(),
+      label: finalLabel,
       amountCents: cents,
       date,
     }));
@@ -90,12 +82,67 @@ export function FineForm({
     if (await act(() => backend.save(code, 'fine', rows), text)) onDone();
   }
 
+  const hint = !typeId
+    ? 'Choisis un motif'
+    : !selected.length
+      ? 'Choisis au moins un joueur'
+      : 'Complète le motif';
+
   return (
     <form onSubmit={submit}>
       <fieldset>
-        <legend>Joueur(s)</legend>
+        <legend>Motif</legend>
+        <div className="tiles">
+          {types.map((t) => (
+            <button
+              type="button"
+              key={t.id}
+              aria-pressed={typeId === t.id}
+              onClick={() => setTypeId(t.id)}
+            >
+              <span>{t.label}</span>
+              <strong>{formatEuros(t.amountCents)}</strong>
+            </button>
+          ))}
+          <button type="button" aria-pressed={typeId === OTHER} onClick={() => setTypeId(OTHER)}>
+            <span>Autre motif</span>
+            <strong>
+              <Icon name="plus" size={18} />
+            </strong>
+          </button>
+        </div>
+      </fieldset>
+
+      {typeId === OTHER && (
+        <div className="fields rise">
+          <label>
+            Intitulé
+            <input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              maxLength={80}
+              required
+            />
+          </label>
+          <AmountInput label="Montant (€)" value={amount} onChange={setAmount} />
+        </div>
+      )}
+
+      <fieldset>
+        <legend>
+          Qui ?
+          {players.length > 1 && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => setSelected(everyone ? [] : players.map((p) => p.id))}
+            >
+              {everyone ? 'Personne' : 'Tout le monde'}
+            </button>
+          )}
+        </legend>
         {players.length === 0 && <p className="muted">Ajoute d’abord des joueurs.</p>}
-        <div className="chips">
+        <div className="people">
           {players.map((p) => (
             <button
               type="button"
@@ -103,143 +150,36 @@ export function FineForm({
               aria-pressed={selected.includes(p.id)}
               onClick={() => toggle(p.id)}
             >
+              <span>
+                <Avatar id={p.id} name={p.name} />
+                <i>
+                  <Icon name="check" size={12} />
+                </i>
+              </span>
               {p.name}
             </button>
           ))}
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Motif</legend>
-        <div className="chips">
-          {types.map((t) => (
-            <button type="button" key={t.id} aria-pressed={typeId === t.id} onClick={() => pick(t)}>
-              {t.label} · {formatEuros(t.amountCents)}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+
       <label>
-        Intitulé
-        <input
-          value={label}
-          onChange={(e) => {
-            setLabel(e.target.value);
-            setTypeId('');
-          }}
-          maxLength={80}
-          placeholder="Choisis ci-dessus ou écris ici"
-          required
-        />
+        Date
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </label>
-      <AmountDate
-        amount={amount}
-        setAmount={setAmount}
-        date={date}
-        setDate={setDate}
-        amountLabel="Montant par joueur (€)"
-      />
-      <button className="primary" disabled={busy || !valid}>
-        {valid && selected.length > 1
-          ? `Ajouter ${selected.length} amendes (${formatEuros(cents * selected.length)})`
-          : 'Ajouter l’amende'}
-      </button>
-    </form>
-  );
-}
 
-export function PaymentForm({
-  stats,
-  playerId,
-  onDone,
-}: { stats: TeamStats; playerId: string } & Done) {
-  const { act, code, busy } = useApp();
-  const player = stats.players.find((p) => p.player.id === playerId)!;
-  const [amount, setAmount] = useState(player.due > 0 ? centsToInput(player.due) : '');
-  const [date, setDate] = useState(today);
-  const cents = positive(amount);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!cents) return;
-    const row = { id: uid(), teamId: stats.team.id, playerId, amountCents: cents, date };
-    if (await act(() => backend.save(code, 'payment', [row]), 'Paiement enregistré')) onDone();
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <p>
-        <strong>{player.player.name}</strong>
-        {player.due > 0 ? ` doit ${formatEuros(player.due)}.` : ' n’a rien à payer.'}
-      </p>
-      <AmountDate
-        amount={amount}
-        setAmount={setAmount}
-        date={date}
-        setDate={setDate}
-        amountLabel="Montant reçu (€)"
-      />
-      <button className="primary" disabled={busy || !cents || !date}>
-        Encaisser {cents ? formatEuros(cents) : ''}
-      </button>
-    </form>
-  );
-}
-
-export function MovementForm({ teamId, onDone }: { teamId: string } & Done) {
-  const { act, code, busy } = useApp();
-  const [kind, setKind] = useState<'expense' | 'income'>('expense');
-  const [label, setLabel] = useState('');
-  const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(today);
-  const cents = positive(amount);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!cents || !label.trim()) return;
-    const row = {
-      id: uid(),
-      teamId,
-      label: label.trim(),
-      amountCents: kind === 'expense' ? -cents : cents,
-      date,
-    };
-    if (await act(() => backend.save(code, 'movement', [row]), 'Opération enregistrée')) onDone();
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <div className="segmented">
-        <button type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>
-          Dépense
-        </button>
-        <button type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>
-          Recette
+      <div className="submit">
+        <button className="primary" disabled={busy || !valid}>
+          {valid
+            ? `Ajouter ${selected.length > 1 ? plural(selected.length, 'amende') : 'l’amende'} · ${formatEuros(cents * selected.length)}`
+            : hint}
         </button>
       </div>
-      <label>
-        Intitulé
-        <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          maxLength={80}
-          placeholder={kind === 'expense' ? 'Acompte du gîte' : 'Buvette, tombola…'}
-          required
-        />
-      </label>
-      <AmountDate amount={amount} setAmount={setAmount} date={date} setDate={setDate} />
-      <button className="primary" disabled={busy || !cents || !label.trim() || !date}>
-        Enregistrer
-      </button>
     </form>
   );
 }
 
-export function FineTypeForm({
-  teamId,
-  type,
-  onDone,
-}: { teamId: string; type?: FineType } & Done) {
-  const { act, code, busy } = useApp();
+export function FineTypeForm({ teamId, type, onDone }: { teamId: string; type?: FineType } & Done) {
+  const { act, code, busy, confirm } = useApp();
   const [label, setLabel] = useState(type?.label ?? '');
   const [amount, setAmount] = useState(type ? centsToInput(type.amountCents) : '');
   const cents = positive(amount);
@@ -251,29 +191,36 @@ export function FineTypeForm({
     if (await act(() => backend.save(code, 'fineType', [row]), 'Barème mis à jour')) onDone();
   }
 
+  async function remove() {
+    const yes = await confirm({
+      title: `Retirer « ${type!.label} » ?`,
+      text: 'Les amendes déjà données restent dans l’historique.',
+      action: 'Retirer',
+    });
+    if (yes && (await act(() => backend.remove(code, 'fineType', type!.id), 'Motif retiré'))) {
+      onDone();
+    }
+  }
+
   return (
     <form onSubmit={submit}>
       <label>
         Motif
-        <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} required />
+        <input
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          maxLength={80}
+          placeholder="Oubli de chaussures"
+          required
+        />
       </label>
-      <AmountDate amount={amount} setAmount={setAmount} />
+      <AmountInput label="Montant (€)" value={amount} onChange={setAmount} />
       <button className="primary" disabled={busy || !cents || !label.trim()}>
         Enregistrer
       </button>
       {type && (
-        <button
-          type="button"
-          className="danger"
-          disabled={busy}
-          onClick={async () => {
-            if (!confirm(`Retirer « ${type.label} » du barème ? Les amendes déjà données restent.`))
-              return;
-            if (await act(() => backend.remove(code, 'fineType', type.id), 'Motif supprimé'))
-              onDone();
-          }}
-        >
-          Supprimer du barème
+        <button type="button" className="danger" disabled={busy} onClick={remove}>
+          <Icon name="trash" size={18} /> Retirer du barème
         </button>
       )}
     </form>
@@ -316,10 +263,21 @@ export function NewPlayersForm({ teamId, onDone }: { teamId: string } & Done) {
 }
 
 export function EditPlayerForm({ player, onDone }: { player: Player } & Done) {
-  const { act, code, busy } = useApp();
+  const { act, code, busy, confirm } = useApp();
   const [name, setName] = useState(player.name);
   const save = (next: Player, text: string) =>
     act(() => backend.save(code, 'player', [next]), text);
+
+  async function remove() {
+    const yes = await confirm({
+      title: `Supprimer ${player.name} ?`,
+      text: 'C’est définitif.',
+      action: 'Supprimer',
+    });
+    if (yes && (await act(() => backend.remove(code, 'player', player.id), 'Joueur supprimé'))) {
+      onDone();
+    }
+  }
 
   return (
     <form
@@ -347,17 +305,8 @@ export function EditPlayerForm({ player, onDone }: { player: Player } & Done) {
       >
         {player.active ? 'Retirer de l’effectif' : 'Réintégrer dans l’effectif'}
       </button>
-      <button
-        type="button"
-        className="danger"
-        disabled={busy}
-        onClick={async () => {
-          if (!confirm(`Supprimer définitivement ${player.name} ?`)) return;
-          if (await act(() => backend.remove(code, 'player', player.id), 'Joueur supprimé'))
-            onDone();
-        }}
-      >
-        Supprimer
+      <button type="button" className="danger" disabled={busy} onClick={remove}>
+        <Icon name="trash" size={18} /> Supprimer
       </button>
     </form>
   );

@@ -2,9 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
-const BG = [15, 23, 42];
-const BALL = [249, 115, 22];
-const LINE = [67, 20, 7];
+const BG = [235, 104, 52];
+const BALL = [255, 255, 255];
+const LINE = [217, 72, 15];
 
 function chunk(type, data) {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -21,7 +21,7 @@ function color(x, y, radius) {
   const v = y / radius;
   const d = Math.hypot(u, v);
   if (d > 1) return BG;
-  const w = 0.045;
+  const w = 0.07;
   const seam =
     d > 1 - w ||
     Math.abs(u) < w / 2 ||
@@ -62,7 +62,7 @@ function png(size, radius) {
 }
 
 for (const [name, size, radius] of [
-  ['favicon.png', 64, 0.92],
+  ['favicon.png', 64, 0.84],
   ['apple-touch-icon.png', 180, 0.78],
   ['icon-192.png', 192, 0.82],
   ['icon-512.png', 512, 0.82],

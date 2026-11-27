@@ -1,14 +1,16 @@
 # 🏀 BMB Cagnotte
 
-Application mobile (PWA) pour suivre la cagnotte des équipes séniors : amendes, paiements, dépenses et budget du week-end.
+Application mobile (PWA) pour gérer les amendes des équipes séniors : joueurs, barème, amendes et statistiques.
 
 ## Ce qu'elle fait
 
-- **Club** : total en caisse, total à encaisser et détail par équipe.
-- **Résumé d'équipe** : caisse, objectif week-end, montant manquant par joueur, classement, récap à partager.
-- **Joueurs** : ce que chacun a eu en amendes, a payé et doit encore. Paiements partiels et avances acceptés.
-- **Amendes** : barème propre à chaque équipe, une amende peut être donnée à plusieurs joueurs d'un coup.
-- **Caisse** : paiements, autres recettes (buvette, tombola) et dépenses (acompte du gîte).
+- **Club** : la cagnotte totale et celle de chaque équipe.
+- **Amendes** : un motif, un ou plusieurs joueurs, et c'est ajouté. Historique par mois.
+- **Joueurs** : le total et l'historique de chacun.
+- **Barème** : les motifs et leur prix, propres à chaque équipe.
+- **Stats** : évolution de la cagnotte, mois par mois, répartition par motif, classement des joueurs, comparaison des équipes, objectif week-end et récap à partager.
+
+La cagnotte correspond au **total des amendes données**. Le suivi des paiements et la caisse ne sont pas gérés pour le moment.
 
 ## Qui peut faire quoi
 

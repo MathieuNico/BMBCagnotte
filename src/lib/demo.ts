@@ -1,6 +1,6 @@
 import { AppError } from './errors';
 import type { Backend, Codes, Data, Entity, Session } from './types';
-import { normalizeCode } from './util';
+import { isoDate, normalizeCode } from './util';
 
 // Mode démo : mêmes règles que le serveur, mais tout reste sur l'appareil.
 
@@ -16,76 +16,74 @@ export interface Store {
   setItem(key: string, value: string): void;
 }
 
-const KEY = 'bmb-demo';
+const KEY = 'bmb-demo-v2';
 
 const COLLECTIONS: Record<Entity, keyof Data> = {
   team: 'teams',
   player: 'players',
   fineType: 'fineTypes',
   fine: 'fines',
-  payment: 'payments',
-  movement: 'movements',
+};
+
+// Dates calculées à partir d'aujourd'hui pour que les graphiques de la démo restent parlants
+const daysAgo = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return isoDate(d);
 };
 
 export function seed(): DemoState {
   const data: Data = {
     teams: [
-      { id: 't1', name: 'Séniors Garçons 1', goalCents: 60000 },
-      { id: 't2', name: 'Séniors Filles', goalCents: 45000 },
+      { id: 't1', name: 'Séniors Garçons 1', goalCents: 15000 },
+      { id: 't2', name: 'Séniors Filles', goalCents: 12000 },
+      { id: 't3', name: 'Séniors Garçons 2', goalCents: 0 },
     ],
     players: [],
     fineTypes: [],
     fines: [],
-    payments: [],
-    movements: [],
   };
   const rosters: Record<string, string[]> = {
-    t1: ['Alex', 'Bastien', 'Karim', 'Lucas', 'Théo'],
-    t2: ['Chloé', 'Inès', 'Manon', 'Sarah'],
+    t1: ['Alex', 'Bastien', 'Karim', 'Lucas', 'Mehdi', 'Nathan', 'Théo'],
+    t2: ['Chloé', 'Inès', 'Julie', 'Manon', 'Sarah'],
+    t3: ['Antoine', 'Hugo', 'Maxime', 'Yanis'],
   };
   const types: [string, number][] = [
     ['Oubli de chaussures', 200],
     ['Retard à l’entraînement', 200],
     ['Oubli de maillot', 500],
     ['Faute technique', 500],
+    ['Absence non prévenue', 500],
+    ['Téléphone au vestiaire', 100],
   ];
-  for (const [teamId, names] of Object.entries(rosters)) {
+  Object.entries(rosters).forEach(([teamId, names], t) => {
     types.forEach(([label, amountCents], i) =>
       data.fineTypes.push({ id: `${teamId}-b${i}`, teamId, label, amountCents }),
     );
     names.forEach((name, i) => {
       const playerId = `${teamId}-p${i}`;
       data.players.push({ id: playerId, teamId, name, active: true });
-      for (let n = 0; n <= i % 3; n++) {
-        const [label, amountCents] = types[(i + n) % types.length];
+      const count = 2 + ((i * 5 + t * 3) % 7);
+      for (let n = 0; n < count; n++) {
+        const [label, amountCents] = types[(i + n * n + t) % types.length];
         data.fines.push({
           id: `${playerId}-f${n}`,
           teamId,
           playerId,
           label,
           amountCents,
-          date: `2026-11-${String(5 + i * 3 + n).padStart(2, '0')}`,
-        });
-      }
-      if (i % 2 === 0) {
-        data.payments.push({
-          id: `${playerId}-r`,
-          teamId,
-          playerId,
-          amountCents: 200,
-          date: '2026-11-20',
+          date: daysAgo((i * 13 + n * 23 + t * 5) % 84),
         });
       }
     });
-  }
-  data.movements.push({
-    id: 'm1',
-    teamId: 't1',
-    label: 'Buvette du tournoi',
-    amountCents: 8500,
-    date: '2026-11-15',
   });
-  return { data, codes: { club: DEMO_CODES.club, teams: { t1: DEMO_CODES.manager, t2: 'DEMOFILLE' } } };
+  return {
+    data,
+    codes: {
+      club: DEMO_CODES.club,
+      teams: { t1: DEMO_CODES.manager, t2: 'DEMOFILLE', t3: 'DEMOGARS2' },
+    },
+  };
 }
 
 function sessionFor(state: DemoState, code: string): Session {
@@ -111,7 +109,10 @@ function randomCode(): string {
 export function demoBackend(store: Store): Backend {
   const read = (): DemoState => {
     const raw = store.getItem(KEY);
-    return raw ? (JSON.parse(raw) as DemoState) : seed();
+    if (raw) return JSON.parse(raw) as DemoState;
+    const state = seed();
+    write(state);
+    return state;
   };
   const write = (state: DemoState) => store.setItem(KEY, JSON.stringify(state));
 
@@ -172,10 +173,7 @@ export function demoBackend(store: Store): Backend {
         delete state.codes.teams[id];
       } else {
         requireEdit(session, row.teamId!);
-        if (
-          entity === 'player' &&
-          [...state.data.fines, ...state.data.payments].some((x) => x.playerId === id)
-        ) {
+        if (entity === 'player' && state.data.fines.some((x) => x.playerId === id)) {
           throw new AppError('JOUEUR_AVEC_HISTORIQUE');
         }
       }
