@@ -64,20 +64,21 @@ Pour que tout le monde voie les mêmes montants, il faut une base partagée (Sup
 
 À savoir : sur l'offre gratuite, Supabase met en pause un projet resté longtemps inactif (par exemple pendant l'été). On le réactive depuis le tableau de bord.
 
-### 2. L'hébergement (Netlify)
+### 2. L'hébergement (Vercel)
 
-1. Crée un compte sur [netlify.com](https://www.netlify.com) avec ton compte GitHub.
-2. **Add new project** → **Import an existing project** → GitHub → ce dépôt. La commande de construction est déjà réglée par `netlify.toml`.
-3. Avant de déployer, ajoute les deux variables d'environnement :
+Le site est en ligne sur https://bmbcagnotte.vercel.app.
+
+1. Sur [vercel.com](https://vercel.com), importe ce dépôt GitHub (le projet Vite est reconnu automatiquement).
+2. Dans le menu du projet, ouvre **Environment Variables** et ajoute pour **Production** :
 
 | Nom | Valeur |
 |---|---|
 | `VITE_SUPABASE_URL` | l'URL du projet, du type `https://xxxxx.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | la clé publishable (ou anon) |
 
-4. Déploie. Netlify te donne l'adresse du site, que tu peux renommer dans les réglages.
+3. Relance un déploiement : les variables ne sont prises en compte qu'à la construction du site.
 
-Ensuite, chaque envoi sur la branche `main` met le site à jour. Si le site affiche « Démo », les variables manquent : ajoute-les puis relance un déploiement.
+Ensuite, chaque envoi sur la branche `main` met le site à jour. Si le site affiche « Démo », les variables manquaient lors de la construction : vérifie-les puis redéploie.
 
 Pour utiliser la base partagée sur ton ordinateur, copie `.env.example` en `.env.local` et remplis les mêmes valeurs.
 
